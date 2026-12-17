@@ -8,6 +8,7 @@ let sharedTracks = [];
 let sharedVideos = [];
 let sharedGroups = [];
 let sharedStories = [];
+let privateMessages = [];
 const ADMIN_NAME = 'qwe';
 const bannedUsers = new Set();
 const mutedUsers = new Set();
@@ -153,6 +154,12 @@ wss.on('connection', (ws) => {
                     avatar: typeof data.profile.avatar === 'string' ? data.profile.avatar : ''
                 };
                 if (ws.profile.name) broadcast({ type: 'sync_profiles', profiles: getOnlineProfiles() });
+                ws.send(JSON.stringify({
+                    type: 'sync_private',
+                    messages: privateMessages.filter((message) =>
+                        message.from === ws.profile.name || message.to === ws.profile.name
+                    )
+                }));
                 ws.send(JSON.stringify({
                     type: 'sync_support',
                     messages: ws.profile.name === ADMIN_NAME
@@ -311,11 +318,51 @@ wss.on('connection', (ws) => {
                 broadcastOthers(ws, { type: 'sync_playback', playback: currentPlayback });
             } else if (data.type === 'typing') {
                 if (ws.profile && mutedUsers.has(ws.profile.name)) return;
-                broadcastOthers(ws, {
-                    type: 'typing',
-                    name: data.name,
-                    area: data.area,
-                    isTyping: Boolean(data.isTyping)
+                if (data.area === 'private' && typeof data.recipient === 'string') {
+                    wss.clients.forEach((client) => {
+                        if (client.readyState === WebSocket.OPEN &&
+                            client.profile?.name === data.recipient) {
+                            client.send(JSON.stringify({
+                                type: 'typing',
+                                name: data.name,
+                                area: 'private',
+                                sender: ws.profile?.name,
+                                isTyping: Boolean(data.isTyping)
+                            }));
+                        }
+                    });
+                } else {
+                    broadcastOthers(ws, {
+                        type: 'typing',
+                        name: data.name,
+                        area: data.area,
+                        isTyping: Boolean(data.isTyping)
+                    });
+                }
+            } else if (data.type === 'private_chat' && ws.profile && typeof data.text === 'string') {
+                if (mutedUsers.has(ws.profile.name)) {
+                    ws.send(JSON.stringify({ type: 'muted' }));
+                    return;
+                }
+                const recipient = typeof data.to === 'string' ? data.to.trim().slice(0, 40) : '';
+                const text = data.text.trim().slice(0, 5000);
+                if (!recipient || !text || recipient === ws.profile.name) return;
+                const message = {
+                    id: 'dm' + Date.now() + Math.random().toString(36).slice(2, 7),
+                    from: ws.profile.name,
+                    to: recipient,
+                    text,
+                    avatar: ws.profile.avatar,
+                    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                };
+                privateMessages.push(message);
+                if (privateMessages.length > 2000) privateMessages.shift();
+                wss.clients.forEach((client) => {
+                    if (client.readyState === WebSocket.OPEN &&
+                        client.profile &&
+                        (client.profile.name === message.from || client.profile.name === message.to)) {
+                        client.send(JSON.stringify({ type: 'private_chat', message }));
+                    }
                 });
             } else if (data.type === 'chat') {
                 if (ws.profile && mutedUsers.has(ws.profile.name)) {

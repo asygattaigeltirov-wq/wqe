@@ -291,7 +291,7 @@ function connect(){
     socket.addEventListener('error',()=>console.error('Не удалось подключиться к серверу чата'));
     socket.addEventListener('close',()=>setTimeout(connect,2000));
 }
-function send(d){if(socket?.readyState===1)socket.send(JSON.stringify(d))}
+function send(d){if(socket?.readyState!==1)return false;socket.send(JSON.stringify(d));return true}
 function toggleSupport(){document.getElementById('supportWidget').classList.toggle('open')}
 function renderSupport(){
   const box=$('supportMessages');if(!box)return;
@@ -467,7 +467,6 @@ function openGeneralChat(){
   activePrivateUser='';
   $('chatHead').textContent='Общий чат';
   $('privateTyping').textContent='';
-  $('chatInput').placeholder='Сообщение в общий чат...';
   renderChatContacts();
   $('chatBox').innerHTML='';
   $('chatInput').placeholder='Сообщение в общий чат...';
@@ -490,7 +489,6 @@ function renderChatContacts(){
 }
 function renderPrivateChat(){
   if(!activePrivateUser)return;
-  const peer=profiles.find(profile=>profile.name===activePrivateUser);
   $('chatHead').textContent='Личный чат · '+activePrivateUser;
   $('chatInput').placeholder='Сообщение для '+activePrivateUser+'...';
   const box=$('chatBox');
@@ -505,10 +503,19 @@ function renderPrivateChat(){
   if(!messages.length){
     box.innerHTML=`<div class="empty">Начните личную переписку с ${esc(activePrivateUser)}</div>`;
   }
-  if(peer){} 
   box.scrollTop=box.scrollHeight;
 }
-function sendChat(){const i=$('chatInput'),text=i.value.trim();if(!text)return;if(mutedUsers.includes(me.name)){alert('Вы находитесь в муте');return}if(activePrivateUser){send({type:'private_chat',to:activePrivateUser,text,avatar:me.avatar});i.value='';return}send({type:'chat',name:me.name,text,avatar:me.avatar});appendChat(me.name,text,me.avatar,'mine');i.value=''}
+function sendChat(){
+  const input=$('chatInput'),text=input.value.trim();
+  if(!text)return;
+  if(mutedUsers.includes(me.name)){alert('Вы находитесь в муте');return}
+  const sent=activePrivateUser
+    ?send({type:'private_chat',to:activePrivateUser,text})
+    :send({type:'chat',name:me.name,text,avatar:me.avatar});
+  if(!sent){alert('Нет подключения к чату. Сообщение не отправлено.');return}
+  if(!activePrivateUser)appendChat(me.name,text,me.avatar,'mine');
+  input.value='';
+}
 function appendChat(name,text,avatar,type){const div=document.createElement('div');div.className='message '+(type==='mine'?'mine':'');div.innerHTML=`<img class="chat-avatar" src="${esc(avatar||DEFAULT)}" alt=""><div class="bubble"><b>${esc(name)}</b>${esc(text)}</div>`;$('chatBox').appendChild(div);$('chatBox').scrollTop=$('chatBox').scrollHeight}
 
 async function uploadTrack(){const f=$('trackFile').files[0];if(!f)return alert('Выберите аудиофайл');if(f.size>40*1024*1024)return alert('Файл больше 40 МБ');const data=await fileData(f,0);send({type:'new_track',track:{id:'t'+Date.now(),title:$('trackTitle').value.trim()||f.name.replace(/\.[^.]+$/,''),artist:$('trackArtist').value.trim()||'Неизвестный исполнитель',addedBy:me.name,audioData:data}});$('trackTitle').value='';$('trackArtist').value='';$('trackFile').value=''}
